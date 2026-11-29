@@ -200,7 +200,7 @@ def build_fixture_schedules(
                 team_id=team_id,
                 fixtures=tuple(rows_by_event_team.get((event_id, team_id), ())),
                 published=event_id in published_event_ids,
-                complete=(event_id in complete_event_ids),
+                complete=(event_id in complete_event_ids and event_id in events_with_fixture_rows),
                 retrieval=retrieval,
                 source=snapshot.source,
                 conflicted=team_id in unassigned_event_teams,
@@ -328,7 +328,7 @@ def require_team_event_schedule(
             f"INSUFFICIENT_DATA: no verified team schedule for event {event_id}, team {team_id}; "
             "an absent fixture mapping cannot establish BLANK."
         )
-    required = ("event", "team", "endpoint", "retrieved_at", "payload_hash")
+    required = ("event", "team", "endpoint", "retrieved_at", "payload_hash", "source")
     missing = [key for key in required if evidence.get(key) in (None, "")]
     if missing:
         raise CurrentDataError(f"INSUFFICIENT_DATA: BLANK schedule provenance missing {missing}.")
@@ -336,6 +336,8 @@ def require_team_event_schedule(
         raise CurrentDataError("INSUFFICIENT_DATA: BLANK schedule provenance event/team mismatch.")
     if evidence["endpoint"] != "/api/fixtures/":
         raise CurrentDataError("INSUFFICIENT_DATA: BLANK schedule provenance endpoint mismatch.")
+    if evidence["source"] != "official-fpl":
+        raise CurrentDataError("INSUFFICIENT_DATA: BLANK evidence is not from official FPL.")
     from datetime import datetime
     try:
         retrieved = datetime.fromisoformat(str(evidence["retrieved_at"]).replace("Z", "+00:00"))

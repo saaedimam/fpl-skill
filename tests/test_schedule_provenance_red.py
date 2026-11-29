@@ -123,3 +123,18 @@ def test_optimizer_gw_distribution_rejects_absent_team_schedule():
             10, {10: {1: [{"opp": 2, "is_home": True, "fdr": 3}]}},
             ProbabilisticEPEngine(),
         )
+
+
+
+def test_legacy_blank_provenance_requires_official_source():
+    from fpl_skill.current_data import require_team_event_schedule
+
+    fm = {"__schedule_provenance__": {(10, 99): {
+        "status": "BLANK", "event": 10, "team": 99,
+        "endpoint": "/api/fixtures/",
+        "retrieved_at": "2026-11-20T12:00:00+00:00",
+        "payload_hash": "a" * 64,
+        "source": "third-party",
+    }}}
+    with pytest.raises(_err(), match="official FPL"):
+        require_team_event_schedule(fm, 99, 10)
