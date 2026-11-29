@@ -7,11 +7,52 @@ from .probabilistic_ep1 import DistributionModelInputs, ProbabilisticEPEngine, n
 from .rate_normalization import gw_expected_contributions, normalize_player_rates, PlayerRates
 
 
-def calculate_player_gw_ep(player: Dict[str, Any], gw: int, fixture_map: Optional[Dict[int, Dict[str, Any]]] = None) -> float:
+def calculate_player_gw_ep(player: Dict[str, Any], gw: int, fixture_map: Optional[Dict[int, Dict[str, Any]]] = None, fixture_schedules=None) -> float:
     fm = fixture_map if fixture_map is not None else player.get("fixture_map", {})
     fixtures = fm.get(gw, {}).get(player.get("team"), [])
     if isinstance(fixtures, dict): fixtures = [fixtures]
-    if not fixtures: return 0.0
+    if not fixtures:
+        from .current_data import require_team_event_schedule
+        status = require_team_event_schedule(
+            fm, player.get("team"), gw, fixture_schedules
+        )
+        if status == "BLANK":
+            return 0.0
+        schedule = None
+        if isinstance(fixture_schedules, dict):
+            try:
+                team_key = int(player.get("team"))
+            except (TypeError, ValueError):
+                team_key = player.get("team")
+            schedule = fixture_schedules.get((int(gw), team_key))
+            if schedule is None:
+                schedule = fixture_schedules.get(team_key)
+        if schedule is None or not getattr(schedule, "fixtures", None):
+            from .current_data import CurrentDataError
+            raise CurrentDataError(
+                "INSUFFICIENT_DATA: verified playing schedule has no usable fixture rows."
+            )
+        fixtures = []
+        for raw in schedule.fixtures:
+            home, away = raw.get("team_h"), raw.get("team_a")
+            if home is None or away is None:
+                from .current_data import CurrentDataError
+                raise CurrentDataError(
+                    "INSUFFICIENT_DATA: playing schedule fixture row is incomplete."
+                )
+            is_home = str(home) == str(schedule.team_id)
+            if not is_home and str(away) != str(schedule.team_id):
+                from .current_data import CurrentDataError
+                raise CurrentDataError(
+                    "INSUFFICIENT_DATA: fixture row does not match scheduled team."
+                )
+            fixtures.append({
+                "opp": away if is_home else home,
+                "is_home": is_home,
+                "fdr": raw.get(
+                    "team_h_difficulty" if is_home else "team_a_difficulty", 3
+                ),
+            })
     engine = ProbabilisticEPEngine()
     rates = normalize_player_rates(player)
     total = 0.0
