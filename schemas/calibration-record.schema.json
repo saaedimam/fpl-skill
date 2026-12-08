@@ -6,7 +6,7 @@
   "required": [
     "gw", "player_id", "forecast_type",
     "predicted_expected_points", "predicted_distribution", "predicted_probabilities",
-    "actual_points", "absolute_error", "signed_error", "within_P10_P90", "calibration_bucket"
+    "actual_points", "actual_events", "absolute_error", "signed_error", "within_P10_P90", "calibration_bucket", "provenance"
   ],
   "properties": {
     "gw": { "type": "integer", "minimum": 1, "maximum": 38 },
@@ -40,7 +40,8 @@
     "absolute_error": { "type": "number", "minimum": 0 },
     "signed_error": { "type": "number" },
     "within_P10_P90": { "type": "boolean" },
-    "calibration_bucket": { "type": "string" }
+    "calibration_bucket": { "type": "string" },
+    "provenance": { "type": "string" }
   },
   "additionalProperties": false
 }

@@ -121,6 +121,10 @@ def retrieval_state(
     """Return VERIFIED_CURRENT only inside the retrieval-age TTL."""
     if record.retrieved_at is None:
         raise ValueError("retrieved_at is required; it must never be inferred from now")
+    if record.retrieved_at.tzinfo is None or record.retrieved_at.utcoffset() is None:
+        raise ValueError("retrieved_at must be timezone-aware")
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
     ttl_seconds = 5 * 60 if live_gameweek else 60 * 60
     age_seconds = (now - record.retrieved_at).total_seconds()
     if age_seconds < 0 or age_seconds > ttl_seconds:

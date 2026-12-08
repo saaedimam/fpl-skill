@@ -1,6 +1,6 @@
 {
-  "release_hash": "9f5c968367bd6a62400166014f2797b9fad01c393a209e3b4c8b749c65f453df",
-  "files_hashed": 104,
+  "release_hash": "64351fe9d0995ed301aa0f59194775dd202e3afebdd609ba2532974b39d0287e",
+  "files_hashed": 109,
   "reproducible": true,
   "method": "SHA256 over sorted path:sha256\\n records declared by MANIFEST.v2.json"
 }

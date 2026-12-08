@@ -1,25 +1,75 @@
-from dataclasses import dataclass, asdict
-from typing import Dict, Optional, List, Any
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Dict, Optional, List, Any, Mapping
 from pathlib import Path
 import os
 import json
+import copy
 
 CALIBRATION_FILE = Path(os.path.expanduser("~/.cache/fpl-skill/calibration_records.json"))
 
-@dataclass
+
+class ScorecardCorruptionError(ValueError):
+    """Raised when persisted scorecard data is malformed or invalid."""
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    return copy.deepcopy(value)
+
+
+def _thaw(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw(item) for item in value]
+    return copy.deepcopy(value)
+
+
+@dataclass(frozen=True)
 class CalibrationRecord:
     """Single forecast vs actual outcome."""
     gw: int
     player_id: int
     forecast_type: str  # "expected_points" | "goal" | "assist" | "clean_sheet"
     predicted_expected_points: float
-    predicted_distribution: Dict  # {P10, P25, P50, P75, P90}
+    predicted_distribution: Mapping[str, Any]  # {P10, P25, P50, P75, P90}
     actual_points: float
     absolute_error: float  # |predicted - actual|
     signed_error: float  # predicted - actual
+    # Audit fields are emitted for every record. Defaults preserve compatibility
+    # with older in-process callers while from_dict validates supplied values.
+    predicted_probabilities: Mapping[str, Any] = field(default_factory=dict)
+    actual_events: Optional[Mapping[str, Any]] = None
+    within_P10_P90: bool = False
+    calibration_bucket: str = "UNSPECIFIED"
+    provenance: str = "unspecified"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "predicted_distribution", _freeze(self.predicted_distribution))
+        object.__setattr__(self, "predicted_probabilities", _freeze(self.predicted_probabilities))
+        if self.actual_events is not None:
+            object.__setattr__(self, "actual_events", _freeze(self.actual_events))
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        return {
+            "gw": self.gw,
+            "player_id": self.player_id,
+            "forecast_type": self.forecast_type,
+            "predicted_expected_points": self.predicted_expected_points,
+            "predicted_distribution": _thaw(self.predicted_distribution),
+            "predicted_probabilities": _thaw(self.predicted_probabilities),
+            "actual_points": self.actual_points,
+            "actual_events": _thaw(self.actual_events),
+            "absolute_error": self.absolute_error,
+            "signed_error": self.signed_error,
+            "within_P10_P90": self.within_P10_P90,
+            "calibration_bucket": self.calibration_bucket,
+            "provenance": self.provenance,
+        }
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "CalibrationRecord":
@@ -29,9 +79,16 @@ class CalibrationRecord:
             forecast_type=str(data.get("forecast_type", "expected_points")),
             predicted_expected_points=float(data["predicted_expected_points"]),
             predicted_distribution=dict(data.get("predicted_distribution", {})),
+            predicted_probabilities=dict(data.get("predicted_probabilities", {})),
             actual_points=float(data["actual_points"]),
+            actual_events=(
+                None if data.get("actual_events") is None else dict(data["actual_events"])
+            ),
             absolute_error=float(data.get("absolute_error", abs(data["predicted_expected_points"] - data["actual_points"]))),
-            signed_error=float(data.get("signed_error", data["predicted_expected_points"] - data["actual_points"]))
+            signed_error=float(data.get("signed_error", data["predicted_expected_points"] - data["actual_points"])),
+            within_P10_P90=bool(data.get("within_P10_P90", False)),
+            calibration_bucket=str(data.get("calibration_bucket", "UNSPECIFIED")),
+            provenance=str(data.get("provenance", "unspecified")),
         )
 
 class ForecastScorecard:
@@ -78,11 +135,17 @@ class ForecastScorecard:
             try:
                 with open(target_path, "r") as f:
                     data = json.load(f)
-                if isinstance(data, list):
-                    for item in data:
-                        scorecard.add_record(CalibrationRecord.from_dict(item))
-            except Exception:
-                pass
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ScorecardCorruptionError(f"cannot read scorecard JSON: {target_path}") from exc
+            if not isinstance(data, list):
+                raise ScorecardCorruptionError("scorecard JSON must contain a list of records")
+            for item in data:
+                if not isinstance(item, dict):
+                    raise ScorecardCorruptionError("each scorecard record must be an object")
+                try:
+                    scorecard.add_record(CalibrationRecord.from_dict(item))
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ScorecardCorruptionError("invalid calibration record") from exc
         return scorecard
 
     def compute_metrics(self, gw: Optional[int] = None, by_category: bool = False) -> Dict:
